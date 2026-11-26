@@ -13,7 +13,7 @@ const PATTERNS: SecretPattern[] = [
   { name: "Anthropic API key", regex: /sk-ant-[A-Za-z0-9_-]{16,}/g },
   { name: "OpenAI-style API key", regex: /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}/g },
   { name: "AWS access key id", regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
-  { name: "GitHub token", regex: /\bgh[pousr]_[A-Za-z0-9]{30,}\b/g },
+  { name: "GitHub token", regex: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,})\b/g },
   { name: "Slack token", regex: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
   { name: "Google API key", regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { name: "private key block", regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },

@@ -49,6 +49,13 @@ describe("secrets", () => {
     );
     expect(findSecrets("contact someone@example.com")).toEqual([]);
   });
+
+  it("finds fine-grained GitHub personal access tokens", () => {
+    // Fine-grained PATs start with github_pat_ and have an alphanumeric/underscore body;
+    // the classic gh[pousr]_ prefix does not match them.
+    const token = `github_pat_11ABCDEFG0123456789_${"a".repeat(59)}`;
+    expect(findSecrets(token).map((f) => f.detail)).toContain("GitHub token");
+  });
 });
 
 describe("gate", () => {
