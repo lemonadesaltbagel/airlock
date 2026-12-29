@@ -69,14 +69,15 @@ function isDistinctiveLiteral(literal: string): boolean {
     .some((w) => w.length > 3 && !isCommonPart(w.toLowerCase()) && /[a-z]/.test(w));
 }
 
-async function listTextFiles(ws: Workspace): Promise<string[]> {
+/** All regular files under the root, skipping VCS/build directories. Symlinks are not followed. */
+export async function listFiles(ws: Workspace): Promise<string[]> {
   const out: string[] = [];
   const walk = async (dir: string) => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const abs = join(dir, entry.name);
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) await walk(abs);
-      } else if (entry.isFile() && TEXT_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
+      } else if (entry.isFile()) {
         out.push(abs);
       }
     }
@@ -112,7 +113,8 @@ export async function buildRepoIndex(ws: Workspace): Promise<RepoIndex> {
   const files: string[] = [];
   let total = 0;
 
-  for (const abs of await listTextFiles(ws)) {
+  for (const abs of await listFiles(ws)) {
+    if (!TEXT_EXTENSIONS.has(extname(abs).toLowerCase())) continue;
     const size = (await stat(abs)).size;
     if (size > MAX_FILE_BYTES || total + size > MAX_TOTAL_BYTES) continue;
     total += size;
