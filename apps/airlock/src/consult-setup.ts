@@ -54,7 +54,8 @@ export async function createConsultHandler(opts: ConsultSetupOptions): Promise<C
   if (!qualityModel) throw new Error(`quality model ${qualityRef.provider}/${qualityRef.model} is not available`);
 
   const repo = await buildRepoIndex(opts.workspace);
-  const jewels = await loadJewels(opts.workspace, repo.files);
+  const jewels = await loadJewels(opts.workspace);
+  for (const w of jewels.warnings) opts.print(`airlock: ${w}`);
   const gate = createGate(repo, jewels);
   const ask = terminalConfirm(opts.prompter, opts.print);
   const confirm: ConfirmFn | undefined = opts.approval === "ask" ? ask : opts.approval === "never" ? async () => false : undefined;

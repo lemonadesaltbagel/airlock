@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { globToRegExp, type Workspace } from "@airlock/agent";
 import { FragmentIndex } from "./fragment-index.js";
+import { listFiles } from "./repo-index.js";
 
 export const JEWELS_FILE = ".airlock/jewels.json";
 
@@ -26,6 +27,8 @@ export interface Jewels {
   fragments: FragmentIndex;
   /** Workspace-relative paths of the files declared as crown jewels. */
   files: Set<string>;
+  /** Loading problems the user should see: patterns that match nothing, jewels too large to fingerprint. */
+  warnings: string[];
 }
 
 /** Whether a consult is about crown-jewel code: any referenced file is a declared jewel file. */
@@ -34,21 +37,36 @@ export function touchesJewels(jewels: Jewels, files: readonly string[]): boolean
 }
 
 export function emptyJewels(): Jewels {
-  return { terms: [], descriptions: [], fragments: new FragmentIndex(JEWEL_FRAGMENT_WINDOW, JEWEL_FRAGMENT_STRIDE), files: new Set() };
+  return { terms: [], descriptions: [], fragments: new FragmentIndex(JEWEL_FRAGMENT_WINDOW, JEWEL_FRAGMENT_STRIDE), files: new Set(), warnings: [] };
 }
 
-export async function loadJewels(ws: Workspace, repoFiles: readonly string[]): Promise<Jewels> {
+/** Jewel files above this size are still policy-enforced but not fingerprinted (with a warning). */
+const MAX_JEWEL_FILE_BYTES = 1024 * 1024;
+
+export async function loadJewels(ws: Workspace): Promise<Jewels> {
   const jewels = emptyJewels();
   const path = join(ws.root, JEWELS_FILE);
   if (!existsSync(path)) return jewels;
   const config = JSON.parse(await readFile(path, "utf8")) as JewelsConfig;
   jewels.terms = (config.terms ?? []).map((t) => t.trim()).filter((t) => t.length >= 3);
   jewels.descriptions = config.descriptions ?? [];
-  const globs = (config.files ?? []).map(globToRegExp);
-  for (const rel of repoFiles) {
-    if (!globs.some((g) => g.test(rel))) continue;
-    jewels.fragments.add(await readFile(ws.resolveRead(rel), "utf8"), rel);
+  const globs = (config.files ?? []).map((glob) => ({ glob, re: globToRegExp(glob), matched: false }));
+  // Walk the filesystem, not the text index: jewels are typically dotfiles (.env), keys
+  // (.pem, id_rsa) or other files the index never picks up.
+  for (const abs of await listFiles(ws)) {
+    const rel = ws.display(abs);
+    const hits = globs.filter((g) => g.re.test(rel));
+    if (hits.length === 0) continue;
+    for (const g of hits) g.matched = true;
     jewels.files.add(rel);
+    if ((await stat(abs)).size > MAX_JEWEL_FILE_BYTES) {
+      jewels.warnings.push(`crown-jewel file ${rel} is too large to fingerprint (over ${MAX_JEWEL_FILE_BYTES} bytes)`);
+      continue;
+    }
+    jewels.fragments.add(await readFile(abs, "utf8"), rel);
+  }
+  for (const g of globs) {
+    if (!g.matched) jewels.warnings.push(`crown-jewel pattern "${g.glob}" matches no files in the workspace`);
   }
   return jewels;
 }

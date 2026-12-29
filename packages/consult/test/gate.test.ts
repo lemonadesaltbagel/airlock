@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { canonicalIdentifier, identifierParts } from "../src/common-words.js";
 import { FragmentIndex } from "../src/fragment-index.js";
 import { createGate } from "../src/gate.js";
-import { emptyJewels, loadJewels } from "../src/jewels.js";
+import { emptyJewels, loadJewels, touchesJewels } from "../src/jewels.js";
 import { buildRepoIndex, isDistinctiveIdentifier } from "../src/repo-index.js";
 import { findSecrets } from "../src/secrets.js";
 import { makeProject, NEUTRAL_MRE, PRIVATE_PROJECT } from "./fixtures.js";
@@ -55,7 +55,7 @@ describe("gate", () => {
   async function gateFor(root: string) {
     const ws = createWorkspace(root);
     const repo = await buildRepoIndex(ws);
-    return { gate: createGate(repo, await loadJewels(ws, repo.files)), repo };
+    return { gate: createGate(repo, await loadJewels(ws)), repo };
   }
 
   it("indexes project names, identifiers and literals but not generic names", async () => {
@@ -101,6 +101,42 @@ describe("gate", () => {
     const { gate } = await gateFor(root);
     expect(gate.check("is this like project bluebird?").map((f) => f.rule)).toContain("jewel-term");
     expect(gate.check("utilisation = booked_tons / lane_capacity").map((f) => f.rule)).toContain("jewel-fragment");
+  });
+
+  it("fingerprints declared jewels the text index never walks (.env, keys)", async () => {
+    // Stand-in content: what matters is that these files are fingerprinted at all.
+    const env = "CHECKOUT_RETRY_BACKOFF_MS=250\nSESSION_COOKIE_NAME=demo_session_value\n";
+    const pem = "placeholder certificate body for the regression fixture\n";
+    const root = makeProject({
+      ...PRIVATE_PROJECT,
+      ".env": env,
+      "deploy/id_rsa": "placeholder key material for the regression fixture\n",
+      "certs/server.pem": pem,
+    });
+    mkdirSync(join(root, ".airlock"));
+    writeFileSync(join(root, ".airlock/jewels.json"), JSON.stringify({ files: [".env", "**/*.pem", "deploy/id_rsa"] }));
+    const ws = createWorkspace(root);
+    const repo = await buildRepoIndex(ws);
+    expect(repo.files).not.toContain(".env"); // the text index skips dotfiles and key files
+    const jewels = await loadJewels(ws);
+    expect([...jewels.files].sort()).toEqual([".env", "certs/server.pem", "deploy/id_rsa"]);
+    expect(jewels.warnings).toEqual([]);
+    expect(touchesJewels(jewels, [".env"])).toBe(true);
+    const gate = createGate(repo, jewels);
+    expect(gate.check(env).map((f) => f.detail)).toContain("copied from crown-jewel file .env");
+    expect(gate.check(pem).map((f) => f.detail)).toContain("copied from crown-jewel file certs/server.pem");
+  });
+
+  it("warns when a declared pattern matches nothing or a jewel is too large to fingerprint", async () => {
+    const root = makeProject({ ...PRIVATE_PROJECT, "big/secrets.txt": "x".repeat(1024 * 1024 + 1) });
+    mkdirSync(join(root, ".airlock"));
+    writeFileSync(join(root, ".airlock/jewels.json"), JSON.stringify({ files: ["missing/*.pem", "big/secrets.txt"] }));
+    const jewels = await loadJewels(createWorkspace(root));
+    expect(jewels.warnings).toHaveLength(2);
+    expect(jewels.warnings).toEqual(expect.arrayContaining([expect.stringContaining("big/secrets.txt"), expect.stringContaining("missing/*.pem")]));
+    // Too large to fingerprint, but still enforced by jewelPolicy.
+    expect(jewels.files.has("big/secrets.txt")).toBe(true);
+    expect(jewels.fragments.find("x".repeat(64))).toEqual([]);
   });
 
   it("works with no jewels file", () => {
