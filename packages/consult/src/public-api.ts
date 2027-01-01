@@ -28,6 +28,8 @@ __lt__ __le__ __gt__ __ge__ __len__ __iter__ __next__ __getitem__ __setitem__ __
 __exit__ __call__ __name__ __main__ __all__ __future__ annotations isinstance issubclass enumerate sorted
 reversed staticmethod classmethod property super hasattr getattr setattr ValueError TypeError KeyError
 IndexError RuntimeError NotImplementedError AttributeError ZeroDivisionError StopIteration Exception
+OSError FileNotFoundError FileExistsError IsADirectoryError NotADirectoryError PermissionError
+ModuleNotFoundError ImportError NameError UnboundLocalError RecursionError AssertionError TimeoutError
 python python3 pip README pyproject setuptools
 `;
 
