@@ -163,7 +163,9 @@ export async function runSession(opts: SessionOptions): Promise<number> {
   let exitCode = 1;
   let stopViolationLog: (() => void) | undefined;
   try {
-    const consult: ConsultHandler | undefined = !opts.consult
+    // "never" declines every consult, so the agent gets no consult tool at all (like --no-consult):
+    // otherwise it would still be offered, and forced when stuck, only to be declined.
+    const consult: ConsultHandler | undefined = !opts.consult || opts.approval === "never"
       ? undefined
       : await createConsultHandler({
           profile,
