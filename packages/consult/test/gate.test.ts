@@ -25,6 +25,16 @@ describe("identifiers", () => {
       expect(isDistinctiveIdentifier(id), id).toBe(true);
     }
   });
+
+  it("treats standard exceptions and error vocabulary as non-distinctive", () => {
+    for (const id of ["FileNotFoundError", "ModuleNotFoundError", "PermissionError", "not_found", "file_not_found_error", "user_not_found"]) {
+      expect(isDistinctiveIdentifier(id), id).toBe(false);
+    }
+    // Error words alone do not make a name generic; a distinctive part still does.
+    for (const id of ["fleetwise_not_found", "SurgeNotFoundError"]) {
+      expect(isDistinctiveIdentifier(id), id).toBe(true);
+    }
+  });
 });
 
 describe("FragmentIndex", () => {
@@ -79,6 +89,43 @@ describe("gate", () => {
   it("passes a neutral, rewritten example", async () => {
     const { gate } = await gateFor(makeProject());
     expect(gate.check(NEUTRAL_MRE)).toEqual([]);
+  });
+
+  it("does not block ordinary error handling, only project-specific symbols next to it", async () => {
+    const root = makeProject({
+      "pyproject.toml": PRIVATE_PROJECT["pyproject.toml"]!,
+      "fleetwise/api.py": [
+        "@app.errorhandler(404)",
+        "def not_found(e):",
+        '    return {"error": "resource not found"}, 404',
+        "",
+        "def load_config(path):",
+        "    if not Path(path).exists():",
+        '        raise FileNotFoundError(f"config not found: {path}")',
+        "",
+        "def lane_overbooked_label():",
+        '    return "Acme priority lane overbooked"',
+        "",
+      ].join("\n"),
+    });
+    const { gate, repo } = await gateFor(root);
+    expect(repo.identifiers.has(canonicalIdentifier("not_found"))).toBe(false);
+    expect(repo.identifiers.has(canonicalIdentifier("FileNotFoundError"))).toBe(false);
+    expect(repo.literals.has("resource not found")).toBe(false);
+
+    const question = [
+      "def read_config(p):",
+      "    if not p.exists():",
+      "        raise FileNotFoundError(f'config not found: {p}')",
+      "",
+      "It raises FileNotFoundError even though the file exists. Why would Path.exists() return False here?",
+      "Separately, a 404 handler returning {\"error\": \"resource not found\"} never logs, and user_not_found is raised on a valid id.",
+    ].join("\n");
+    expect(gate.check(question)).toEqual([]);
+
+    const rules = (text: string) => gate.check(text).map((f) => f.rule);
+    expect(rules("It raises lane_overbooked_label FileNotFoundError")).toContain("identifier");
+    expect(rules("the response says 'Acme priority lane overbooked'")).toContain("literal");
   });
 
   it("catches project identifiers in any casing, literals, project names and copied code", async () => {
