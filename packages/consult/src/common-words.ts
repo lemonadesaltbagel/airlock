@@ -3,6 +3,9 @@
  * these (`user_id`, `maxRetries`, `parseConfigFile`) says nothing about a project; one with
  * any other part (`surgeMultiplier`, `FleetwiseClient`) might, so the gate treats it as
  * project-specific. Erring towards "specific" costs a rewrite, not a leak.
+ *
+ * Error vocabulary (`not_found`, `missing_config`, "resource not found") belongs here too: it
+describes the failure, not the project.
  */
 const WORDS = `
 a abs abstract accept access account acc action active actual add addr address admin after agent
@@ -53,6 +56,7 @@ wait walk warn warning watch week weight when while width window with word work 
 write writer x y z year yield zero zone
 assertequal assertequals unittest pytest fixture mock setup teardown describe expect
 workspace repo project projects app apps discover verbose quiet usage readme instead
+found missing invalid unexpected denied expired disabled unsupported allowed undefined
 `;
 
 export const COMMON_PARTS: ReadonlySet<string> = new Set(WORDS.split(/\s+/).filter(Boolean));
