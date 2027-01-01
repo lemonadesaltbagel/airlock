@@ -15,7 +15,14 @@ function chunk(delta: object, finish: string | null = null): string {
   return `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 0, model: MODEL, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
 }
 
-async function body(req: IncomingMessage): Promise<{ model: string; messages: { role: string; content?: unknown }[] }> {
+interface ModelRequest {
+  model: string;
+  messages: { role: string; content?: unknown }[];
+  tools?: { type: string; function: { name: string } }[];
+  tool_choice?: unknown;
+}
+
+async function body(req: IncomingMessage): Promise<ModelRequest> {
   let raw = "";
   for await (const c of req) raw += c;
   return JSON.parse(raw);
@@ -26,12 +33,18 @@ async function body(req: IncomingMessage): Promise<{ model: string; messages: { 
  * Records what reached it, to check what the gateway forwards.
  */
 function fakeModelServer(command: string) {
-  const seen: { auth: string | undefined; model: string; lastUser: string }[] = [];
+  const seen: { auth: string | undefined; model: string; lastUser: string; tools: string[]; toolChoice: string }[] = [];
   const toolResults: string[] = [];
   const server = createServer(async (req, res) => {
     const b = await body(req);
     const users = b.messages.filter((m) => m.role === "user");
-    seen.push({ auth: req.headers.authorization, model: b.model, lastUser: JSON.stringify(users.at(-1)?.content ?? "") });
+    seen.push({
+      auth: req.headers.authorization,
+      model: b.model,
+      lastUser: JSON.stringify(users.at(-1)?.content ?? ""),
+      tools: (b.tools ?? []).map((t) => t.function.name),
+      toolChoice: JSON.stringify(b.tool_choice ?? null),
+    });
     const toolMessages = b.messages.filter((m) => m.role === "tool");
     for (const m of toolMessages) toolResults.push(typeof m.content === "string" ? m.content : JSON.stringify(m.content));
     const toolTurnDone = toolMessages.length > 0;
@@ -66,7 +79,7 @@ describe("airlock run end to end (fake local model)", () => {
   let workspace: string;
   let dataDir: string;
   let server: Server;
-  let seen: { auth: string | undefined; model: string; lastUser: string }[];
+  let seen: { auth: string | undefined; model: string; lastUser: string; tools: string[]; toolChoice: string }[];
   let toolResults: string[];
   let url: string;
 
@@ -112,6 +125,27 @@ describe("airlock run end to end (fake local model)", () => {
     expect(kinds.at(-1)).toBe("session-end");
     expect(kinds.filter((k) => k === "relay")).toHaveLength(3);
     expect(existsSync(join(dataDir, "log.key"))).toBe(true);
+  }, 60_000);
+
+  it("--approve-consults never gives the agent no consult tool", async () => {
+    const start = seen.length;
+    const r = await runCli(
+      ["run", "--profile", "local", "--approve-consults", "never", ...(sandboxed ? [] : ["--unsandboxed"]), "make the file again"],
+      { AIRLOCK_LOCAL_URL: url, AIRLOCK_DATA_DIR: dataDir, AIRLOCK_KEY_BACKEND: "file", ANTHROPIC_API_KEY: "sk-ant-parent-only" },
+      workspace,
+    );
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stdout).toContain("All done.");
+    // No consultant is set up, so nothing may say that one receives questions.
+    expect(r.stderr).not.toContain("receives abstracted questions");
+
+    // No request to the model offers consult_expert, and none is forced to call it.
+    const requests = seen.slice(start);
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) {
+      expect(request.tools).not.toContain("consult_expert");
+      expect(request.toolChoice).not.toContain("consult_expert");
+    }
   }, 60_000);
 
   it("keeps the gateway token and Airlock's key out of the agent's commands", () => {
